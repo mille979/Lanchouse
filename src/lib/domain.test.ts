@@ -7,7 +7,9 @@ import { computeNeeds, deductFromPantry, isEligible, planMenu } from './menu'
 import { parseMoney } from './money'
 import { isIban, parsePagoPa } from './pagopa'
 import { buildWalls, overlapping, subtract, union } from './plan'
+import { applyFacts, matchBill, parseBillText } from './readBill'
 import { SEED_RECIPES } from './recipes'
+import { measureScan, turnedBox } from './scanGeometry'
 import { DEFAULT_PREFS } from './seed'
 import { afterChore, expectedCost, nextJob } from './todo'
 import type { Bill, Chore, Job, MenuPrefs, PantryItem, Recipe, Room } from './types'
@@ -191,5 +193,54 @@ describe('calendario', () => {
     expect(ics).toContain('DTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270101')
     expect(ics).toContain('SUMMARY:Luce\\, gas\\; acqua')
     for (const line of ics.split('\r\n')) expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75)
+  })
+})
+
+describe('lettura delle bollette', () => {
+  const luce = 'Enel Energia S.p.A. Mercato libero dell’energia Fornitura di energia elettrica POD IT001E12345678 Consumo 312 kWh Periodo 01/10/2026 - 30/11/2026 Totale da pagare entro il 15/01/2027 € 1.083,97 IVA 10,00 %'
+  it('riconosce tipo, fornitore, importo e scadenza', () => {
+    expect(parseBillText(luce)).toEqual({ amount: 108397, due: '2027-01-15', category: 'luce', supplier: 'Enel Energia' })
+  })
+  it('legge le date scritte a parole e gli importi prima del simbolo', () => {
+    expect(parseBillText('Servizio idrico integrato Importo da pagare: 64,20 € Scadenza: 5 febbraio 2027')).toMatchObject({ amount: 6420, due: '2027-02-05', category: 'acqua' })
+  })
+  it('non inventa: senza indizi lascia vuoto', () => {
+    expect(parseBillText('Ciao, ci vediamo sabato alle 20,30?')).toEqual({ amount: undefined, due: undefined, category: undefined, supplier: undefined })
+    expect(parseBillText('scadenza 45/13/2026').due).toBeUndefined()
+  })
+  it('non scambia parole comuni per fornitori', () => {
+    expect(parseBillText('ultima data utile, il cliente ama la timidezza').supplier).toBeUndefined()
+  })
+  it('trova la scadenza stimata da aggiornare e conserva la ricorrenza', () => {
+    const open = [bill({ id: '1', category: 'acqua', due: '2027-01-01' }), bill({ id: '2', category: 'luce', due: '2027-01-10', estimated: true, everyMonths: 2, amount: 8000 }), bill({ id: '3', category: 'luce', paidAt: '2026-11-01' })]
+    const facts = parseBillText(luce)
+    const match = matchBill(facts, open)!
+    expect(match.id).toBe('2')
+    expect(applyFacts(facts, match)).toMatchObject({ id: '2', amount: 108397, due: '2027-01-15', estimated: false, everyMonths: 2 })
+    expect(matchBill({}, open)).toBeUndefined()
+  })
+  it('se c’è il QR, importo e codici vengono da lì', () => {
+    const notice = parsePagoPa('PAGOPA|002|001234567890123456|01234567890|8390')!
+    expect(applyFacts({ amount: 100, notice }, {})).toMatchObject({ amount: 8390, method: 'pagopa', noticeCode: '001234567890123456' })
+  })
+})
+
+describe('scansione LiDAR', () => {
+  const quad = (a: number[], b: number[], c: number[], d: number[]) => [...a, ...b, ...c, ...a, ...c, ...d]
+  it('trova l’inclinazione dei muri e la quota del pavimento', () => {
+    const t = (20 * Math.PI) / 180
+    const at = (x: number, y: number, z: number) => [x * Math.cos(t) - z * Math.sin(t), y, x * Math.sin(t) + z * Math.cos(t)]
+    const wall = (x0: number, z0: number, x1: number, z1: number) => quad(at(x0, -1.2, z0), at(x1, -1.2, z1), at(x1, 1.5, z1), at(x0, 1.5, z0))
+    const floor = quad(at(0, -1.2, 0), at(0, -1.2, 5), at(8, -1.2, 5), at(8, -1.2, 0))
+    const table = quad(at(1, -0.45, 1), at(1, -0.45, 2), at(2, -0.45, 2), at(2, -0.45, 1))
+    // Un frammento sotto il pavimento, come capita nelle scansioni vere.
+    const noise = quad([0, -2, 0], [0, -2, 0.2], [0.2, -2, 0.2], [0.2, -2, 0])
+    const m = measureScan(new Float32Array([...wall(0, 0, 8, 0), ...wall(8, 0, 8, 5), ...wall(0, 0, 0, 5), ...floor, ...table, ...noise]), -2, 1.5)
+    expect(m.wallAngle).toBeCloseTo(20, 1)
+    expect(m.floor).toBeCloseTo(-1.2, 5)
+  })
+  it('calcola l’ingombro ruotato', () => {
+    expect(turnedBox(4, 2, 90).w).toBeCloseTo(2)
+    expect(turnedBox(4, 2, 0).d).toBeCloseTo(2)
   })
 })

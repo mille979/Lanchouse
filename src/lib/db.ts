@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie'
 import { useLiveQuery } from 'dexie-react-hooks'
 import type {
-  Bill, Checklist, Chore, ChoreLog, Device, Fixture, Job, LocalSecret, Meal, PantryItem, Rec, Recipe, Room, Settings, ShoppingItem,
+  Bill, Checklist, Chore, ChoreLog, Device, Doc, Fixture, Job, LocalSecret, Meal, PantryItem, Rec, Recipe, Room, ScanSettings, Settings, ShoppingItem, StoredFile,
 } from './types'
 
 class HouseDb extends Dexie {
@@ -18,22 +18,25 @@ class HouseDb extends Dexie {
   choreLog!: Table<ChoreLog, string>
   jobs!: Table<Job, string>
   checklists!: Table<Checklist, string>
+  docs!: Table<Doc, string>
   secrets!: Table<LocalSecret, string>
+  files!: Table<StoredFile, string>
+  scans!: Table<ScanSettings, string>
 
   constructor() {
     super('lanchouse')
     this.version(1).stores({
       settings: 'id', rooms: 'id', fixtures: 'id', devices: 'id', recipes: 'id', pantry: 'id', meals: 'id', shopping: 'id',
-      bills: 'id', chores: 'id', choreLog: 'id', jobs: 'id', checklists: 'id', secrets: 'id',
+      bills: 'id', chores: 'id', choreLog: 'id', jobs: 'id', checklists: 'id', docs: 'id', secrets: 'id', files: 'id', scans: 'id',
     })
   }
 }
 
 export const db = new HouseDb()
 
-/** Tabelle condivise fra i due telefoni. `secrets` resta fuori di proposito. */
+/** Tabelle condivise fra i due telefoni. `secrets` e la scansione restano fuori di proposito. */
 export const SHARED = [
-  'settings', 'rooms', 'fixtures', 'devices', 'recipes', 'pantry', 'meals', 'shopping', 'bills', 'chores', 'choreLog', 'jobs', 'checklists',
+  'settings', 'rooms', 'fixtures', 'devices', 'recipes', 'pantry', 'meals', 'shopping', 'bills', 'chores', 'choreLog', 'jobs', 'checklists', 'docs',
 ] as const
 export type SharedTable = (typeof SHARED)[number]
 

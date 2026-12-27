@@ -7,16 +7,19 @@ import { DEVICE_KINDS, FIXTURES, ROOM_KINDS } from './meta'
 export type DragStart = (id: string, mode: 'move' | 'resize', e: PointerEvent<SVGElement>) => void
 
 /** Pianta 2D: usata dall'editor e come ripiego quando il 3D non è disponibile. */
-export const PlanSvg = ({ rooms, fixtures, devices, selected, bad, frame, onPick, onDrag, children }: {
+export const PlanSvg = ({ rooms, fixtures, devices, selected, bad, frame, underlay, ghost, onPick, onDrag }: {
   rooms: Room[]
   fixtures: Fixture[]
   devices: Device[]
   selected?: string
   bad?: Set<string>
   frame?: { x: number; z: number; w: number; d: number }
+  /** Sfondo da ricalcare, per esempio la scansione vista dall'alto. */
+  underlay?: ReactNode
+  /** Stanze in trasparenza, per vedere lo sfondo. */
+  ghost?: boolean
   onPick: (id: string) => void
   onDrag?: DragStart
-  children?: ReactNode
 }) => {
   const b = frame ?? bounds(rooms)
   const down = (id: string, mode: 'move' | 'resize' = 'move') => (e: PointerEvent<SVGElement>) => {
@@ -26,9 +29,10 @@ export const PlanSvg = ({ rooms, fixtures, devices, selected, bad, frame, onPick
   }
   return (
     <svg viewBox={`${b.x - 0.6} ${b.z - 0.6} ${b.w + 1.2} ${b.d + 1.2}`} role="group" aria-label="Pianta della casa" style={{ width: '100%', height: '100%' }}>
+      {underlay}
       {rooms.map((r) => (
         <g key={r.id}>
-          <rect className={onDrag ? 'grab' : ''} x={r.x} y={r.z} width={r.w} height={r.d} rx={0.06} fill={ROOM_KINDS[r.kind].floor} stroke={bad?.has(r.id) ? '#b81d36' : r.id === selected ? '#2b46e5' : '#ffffff'}
+          <rect className={onDrag ? 'grab' : ''} x={r.x} y={r.z} width={r.w} height={r.d} rx={0.06} fill={ROOM_KINDS[r.kind].floor} fillOpacity={ghost ? 0.35 : 1} stroke={bad?.has(r.id) ? '#b81d36' : r.id === selected ? '#2b46e5' : '#ffffff'}
             strokeWidth={r.id === selected || bad?.has(r.id) ? 0.14 : 0.1} role="button" tabIndex={0} aria-label={`${r.name}, ${r.w} per ${r.d} metri`} onPointerDown={down(r.id)}
             onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onPick(r.id))} />
           <text x={r.x + r.w / 2} y={r.z + r.d / 2 + 0.12} textAnchor="middle" fontSize={Math.min(0.4, r.w / (r.name.length * 0.6))}>{r.name}</text>
@@ -63,7 +67,6 @@ export const PlanSvg = ({ rooms, fixtures, devices, selected, bad, frame, onPick
           <circle r={0.22} fill="#2b46e5" stroke="#fff" strokeWidth={0.06} />
         </g>
       ))}
-      {children}
     </svg>
   )
 }

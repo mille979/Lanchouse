@@ -89,6 +89,17 @@ describe('backup', () => {
     expect((await rows(db.chores)).some((c) => c.id === chore.id)).toBe(false)
     expect(await importBackup(after)).toBe(0)
   })
+  it('porta con sé i documenti archiviati, byte per byte', async () => {
+    const data = Uint8Array.from({ length: 70_000 }, (_, i) => i % 256).buffer
+    const id = await save(db.docs, { name: 'Luce', mime: 'application/pdf', size: 70_000, date: '2026-12-27' })
+    await db.files.put({ id, mime: 'application/pdf', data })
+    await db.files.put({ id: 'scan', mime: 'model/gltf-binary', data: new ArrayBuffer(8) })
+    const file = await exportBackup()
+    expect(Object.keys(JSON.parse(file).files)).toEqual([id])
+    await Promise.all([db.docs.clear(), db.files.clear()])
+    await importBackup(file)
+    expect(new Uint8Array((await db.files.get(id))!.data)).toEqual(new Uint8Array(data))
+  })
   it('rifiuta file estranei o danneggiati', () => {
     expect(() => parseBackup('ciao')).toThrow('JSON')
     expect(() => parseBackup('{"a":1}')).toThrow('non è un backup')

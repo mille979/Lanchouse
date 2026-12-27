@@ -157,6 +157,24 @@ export interface Bill extends Rec {
   payee?: string
 }
 
+/** Un documento archiviato. Il contenuto sta in `files` con lo stesso id. */
+export interface Doc extends Rec {
+  name: string
+  mime: string
+  size: number
+  date: ISODate
+  category?: BillCategory
+  /** Testo riconosciuto, per poter cercare dentro ai documenti. */
+  text?: string
+  billId?: string
+}
+
+export interface StoredFile {
+  id: string
+  mime: string
+  data: ArrayBuffer
+}
+
 // ---- Da fare ----------------------------------------------------------------
 export interface Chore extends Rec {
   title: string
@@ -211,6 +229,20 @@ export interface Settings extends Rec {
   id: 'main'
   people: [Person, Person]
   prefs: MenuPrefs
+}
+
+/** Come la scansione LiDAR si appoggia sulla pianta. Vale solo su questo dispositivo. */
+export interface ScanSettings {
+  id: 'scan'
+  name: string
+  /** Centro della scansione nella pianta, in metri. */
+  x: number
+  z: number
+  /** Rotazione in gradi. */
+  turn: number
+  /** Altezza a cui si taglia la casa per guardarci dentro, in metri. */
+  cut: number
+  show: boolean
 }
 
 /** Resta su questo dispositivo: non entra mai nel backup. */

@@ -1,3 +1,4 @@
+import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronRight, Pencil, Settings, X } from 'lucide-react'
 import { Component, lazy, Suspense, useMemo, type ReactNode } from 'react'
 import { attempt, go, useMedia, useRoute } from '../ui/bits'
@@ -167,6 +168,7 @@ const RoomPanel = ({ room, h }: { room: Room; h: House }) => {
 
 export const Casa = () => {
   const h = useHouse()
+  const scan = useLiveQuery(() => db.scans.get('scan'))
   const { entities } = useHa()
   const dark = useMedia('(prefers-color-scheme: dark)')
   const still = useMedia('(prefers-reduced-motion: reduce)')
@@ -246,7 +248,7 @@ export const Casa = () => {
         {hasWebGL ? (
           <Fallback instead={flat}>
             <Suspense fallback={null}>
-              <HouseScene rooms={h.rooms} fixtures={h.fixtures} lamps={lamps} pins={pins} focus={box} close={Boolean(inside)} dark={dark} still={still} top={inside && !wide ? 70 : 124} onRoom={(id) => go(`casa/${id}`)}
+              <HouseScene rooms={h.rooms} fixtures={h.fixtures} lamps={lamps} pins={pins} scan={scan} focus={box} close={Boolean(inside)} dark={dark} still={still} top={inside && !wide ? 70 : 124} onRoom={(id) => go(`casa/${id}`)}
                 onFixture={(f) => { const at = FIXTURES[f.kind].path ? f.id : roomAt(h.rooms, f.x, f.z)?.id; if (at) go(`casa/${at}`) }} />
             </Suspense>
           </Fallback>

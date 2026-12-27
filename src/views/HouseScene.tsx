@@ -1,12 +1,14 @@
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import CameraControls from 'camera-controls'
-import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
 import type { Reading } from '../lib/ha'
 import { bounds, buildWalls } from '../lib/plan'
-import type { Device, Fixture, Room } from '../lib/types'
+import type { Device, Fixture, Room, ScanSettings } from '../lib/types'
+import { toast } from '../ui/bits'
 import { Furniture, material } from './furniture'
 import { ROOM_KINDS } from './meta'
+import { clipAt, loadScan, type LoadedScan } from './scan'
 
 CameraControls.install({ THREE })
 
@@ -148,7 +150,7 @@ const useNameTexture = (name: string, dark: boolean) => {
   return texture
 }
 
-const RoomFloor = ({ room, dark, lit, onPick }: { room: Room; dark: boolean; lit: boolean; onPick: () => void }) => {
+const RoomFloor = ({ room, dark, lit, ghost, onPick }: { room: Room; dark: boolean; lit: boolean; ghost: boolean; onPick: () => void }) => {
   const texture = useNameTexture(room.name, dark)
   const color = useMemo(() => {
     const c = new THREE.Color(ROOM_KINDS[room.kind].floor)
@@ -159,7 +161,8 @@ const RoomFloor = ({ room, dark, lit, onPick }: { room: Room; dark: boolean; lit
     <group position={[room.x + room.w / 2, 0, room.z + room.d / 2]}>
       <mesh position-y={-0.06} receiveShadow onClick={(e: ThreeEvent<MouseEvent>) => (e.stopPropagation(), e.delta < 8 && onPick())}>
         <boxGeometry args={[room.w, 0.12, room.d]} />
-        <meshStandardMaterial color={color} roughness={0.9} />
+        {/* Con la scansione il pavimento disegnato sparisce ma resta toccabile. */}
+        <meshStandardMaterial key={String(ghost)} color={color} roughness={0.9} transparent={ghost} opacity={ghost ? 0 : 1} depthWrite={!ghost} />
       </mesh>
       <mesh position-y={0.012} rotation-x={-Math.PI / 2} raycast={() => null} renderOrder={2}>
         <planeGeometry args={[width, width / 4]} />
@@ -186,16 +189,18 @@ const glowTexture = (() => {
 })()
 
 /** Una luce accesa si vede: lampadina luminosa e alone sul pavimento. */
-const Lamp = ({ device, reading, dark }: { device: Device; reading: Reading; dark: boolean }) => {
+const Lamp = ({ device, reading, dark, bare }: { device: Device; reading: Reading; dark: boolean; bare: boolean }) => {
   const power = reading.on ? 0.35 + ((reading.level ?? 100) / 100) * 0.65 : 0
   return (
     <group position={[device.x, 0, device.z]}>
+      {!bare && (<>
       <mesh position-y={0.55} material={material('#2c2846')}><cylinderGeometry args={[0.02, 0.02, 1.1, 10]} /></mesh>
       <mesh position-y={0.02} material={material('#2c2846')}><cylinderGeometry args={[0.13, 0.13, 0.04, 20]} /></mesh>
       <mesh position-y={1.16}>
         <sphereGeometry args={[0.16, 20, 14]} />
         <meshBasicMaterial color={reading.on ? (dark ? '#fff3c4' : '#ffc21f') : dark ? '#6b6590' : '#c9c5da'} />
       </mesh>
+      </>)}
       {power > 0 && (
         <mesh position-y={0.03} rotation-x={-Math.PI / 2} raycast={() => null}>
           <planeGeometry args={[3.6, 3.6]} />
@@ -206,11 +211,37 @@ const Lamp = ({ device, reading, dark }: { device: Device; reading: Reading; dar
   )
 }
 
-export default function HouseScene({ rooms, fixtures, lamps, pins, focus, close, dark, still, top, onRoom, onFixture }: {
+const Scan = ({ scan, settings, dark }: { scan: LoadedScan; settings: ScanSettings; dark: boolean }) => {
+  const invalidate = useThree((s) => s.invalidate)
+  const gl = useThree((s) => s.gl)
+  useEffect(() => {
+    gl.localClippingEnabled = true
+    clipAt(scan, settings.cut)
+    for (const m of scan.materials) if (m.map || m.vertexColors) m.color.set(dark ? '#8a86b0' : '#ffffff')
+    invalidate()
+  }, [scan, settings, dark, gl, invalidate])
+  return <primitive object={scan.object} position={[settings.x, 0, settings.z]} rotation-y={(settings.turn * Math.PI) / 180} />
+}
+
+/** La scansione salvata, se è attiva. Se non si apre si torna alla casa disegnata. */
+const useScan = (settings: ScanSettings | undefined) => {
+  const [scan, setScan] = useState<LoadedScan | null>(null)
+  const wanted = settings?.show ?? false
+  useEffect(() => {
+    if (!wanted) return setScan(null)
+    let alive = true
+    loadScan().then((s) => alive && setScan(s), () => alive && toast('La scansione non si apre: mostro la casa disegnata.'))
+    return () => void (alive = false)
+  }, [wanted, settings?.name])
+  return scan
+}
+
+export default function HouseScene({ rooms, fixtures, lamps, pins, scan: settings, focus, close, dark, still, top, onRoom, onFixture }: {
   rooms: Room[]
   fixtures: Fixture[]
   lamps: { device: Device; reading: Reading; roomId?: string }[]
   pins: Pin[]
+  scan?: ScanSettings
   focus: Focus
   close: boolean
   dark: boolean
@@ -226,6 +257,7 @@ export default function HouseScene({ rooms, fixtures, lamps, pins, focus, close,
   const lit = new Set(lamps.filter((l) => l.reading.on).map((l) => l.roomId))
   const mid: [number, number] = [all.x + all.w / 2, all.z + all.d / 2]
   const reach = Math.max(all.w, all.d)
+  const scan = useScan(settings)
   const sunTarget = useMemo(() => new THREE.Object3D(), [])
 
   return (
@@ -244,8 +276,9 @@ export default function HouseScene({ rooms, fixtures, lamps, pins, focus, close,
           <planeGeometry args={[80, 80]} />
           <shadowMaterial opacity={dark ? 0.35 : 0.2} color={dark ? '#0c0820' : '#8a5a00'} />
         </mesh>
-        {rooms.map((r) => <RoomFloor key={r.id} room={r} dark={dark} lit={lit.has(r.id)} onPick={() => onRoom(r.id)} />)}
-        {walls.map((w) => {
+        {rooms.map((r) => <RoomFloor key={r.id} room={r} dark={dark} lit={lit.has(r.id)} ghost={scan !== null} onPick={() => onRoom(r.id)} />)}
+        {scan && settings && <Scan scan={scan} settings={settings} dark={dark} />}
+        {!scan && walls.map((w) => {
           const len = w.to - w.from + 0.1
           const h = w.low ? 0.4 : WALL
           const at = (w.from + w.to) / 2
@@ -256,8 +289,8 @@ export default function HouseScene({ rooms, fixtures, lamps, pins, focus, close,
             </mesh>
           )
         })}
-        {fixtures.map((f) => <Furniture key={f.id} item={f} onPick={(e) => (e.stopPropagation(), e.delta < 8 && onFixture(f))} />)}
-        {lamps.map((l) => <Lamp key={l.device.id} device={l.device} reading={l.reading} dark={dark} />)}
+        {!scan && fixtures.map((f) => <Furniture key={f.id} item={f} onPick={(e) => (e.stopPropagation(), e.delta < 8 && onFixture(f))} />)}
+        {lamps.map((l) => <Lamp key={l.device.id} device={l.device} reading={l.reading} dark={dark} bare={scan !== null} />)}
         <Projector pins={pins} nodes={nodes.current} />
       </Canvas>
       {pins.map((p) => (

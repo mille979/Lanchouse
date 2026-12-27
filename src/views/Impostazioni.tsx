@@ -8,25 +8,8 @@ import { money } from '../lib/money'
 import { clearDemo } from '../lib/seed'
 import { syncShopping } from '../lib/actions'
 import { attempt, Page, Section, toast } from '../ui/bits'
+import { deliver } from '../ui/deliver'
 import { nameOf } from '../ui/rows'
-
-/** Su telefono apre il foglio di condivisione, altrove scarica il file. */
-const deliver = async (name: string, type: string, text: string) => {
-  const file = new File([text], name, { type })
-  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try {
-      return await navigator.share({ files: [file] })
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return
-    }
-  }
-  const url = URL.createObjectURL(file)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
-}
 
 export const Impostazioni = () => {
   const settings = useSettings()
@@ -69,7 +52,7 @@ export const Impostazioni = () => {
       </Section>
 
       <Section title="Due telefoni, stessa casa">
-        <p>Per ora i dati vivono su questo telefono. Per allineare l’altro, esporta il file da qui e aprilo di là: per ogni voce vince la modifica più recente, quindi si può fare nei due sensi.</p>
+        <p>Per ora i dati vivono su questo telefono. Per allineare l’altro, esporta il file da qui e aprilo di là: per ogni voce vince la modifica più recente, quindi si può fare nei due sensi. Le bollette archiviate sono comprese, la scansione della casa no.</p>
         <div className="actions">
           <button className="btn main grow" onClick={() => void attempt(async () => deliver(`lanchouse-${today()}.json`, 'application/json', await exportBackup()))}><Download size={18} />Esporta</button>
           <label className="btn grow" style={{ position: 'relative' }}><Upload size={18} />Unisci un file

@@ -30,7 +30,13 @@ export default defineConfig({
           { name: 'Scadenze', url: './#/conti/scadenze' },
         ],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm}'], maximumFileSizeToCacheInBytes: 4_000_000 },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm}'],
+        // I lettori di documenti e scansioni pesano molto: si salvano al primo uso, non all'installazione.
+        globIgnores: ['**/tesseract*', '**/worker.min*', '**/draco*', '**/pdf*'],
+        maximumFileSizeToCacheInBytes: 3_000_000,
+        runtimeCaching: [{ urlPattern: /\/assets\/[^/]+$/, handler: 'CacheFirst', options: { cacheName: 'lettori', expiration: { maxEntries: 30 } } }],
+      },
     }),
   ],
   test: { include: ['src/**/*.test.ts'] },

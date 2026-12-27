@@ -1,18 +1,21 @@
+import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowLeft, RotateCw } from 'lucide-react'
 import { useRef, useState, type PointerEvent } from 'react'
 import { db, patch, remove, save, uid, useRows } from '../lib/db'
 import { area, bounds, inRoom, overlapping, roomAt } from '../lib/plan'
+import { turnedBox } from '../lib/scanGeometry'
 import type { Device, Fixture, FixtureKind, Room, RoomKind } from '../lib/types'
 import { attempt, EditSheet, Page, toast } from '../ui/bits'
 import { DEVICE_KINDS, FIXTURES, ROOM_KINDS } from './meta'
 import { PlanSvg, type DragStart } from './PlanSvg'
+import { ScanPanel, useUnderlay } from './ScanPanel'
 
 const snap = (n: number, step: number) => Math.round(n / step) * step
 const r2 = (n: number) => Math.round(n * 100) / 100
 
 interface Drag {
   id: string
-  mode: 'move' | 'resize'
+  mode: 'move' | 'resize' | 'scan'
   x: number
   z: number
   /** Cornice fissata all'inizio del gesto: la pianta non scappa sotto il dito. */
@@ -27,7 +30,10 @@ export const PlanEditor = () => {
   const [drag, setDrag] = useState<Drag | null>(null)
   const [delta, setDelta] = useState({ x: 0, z: 0 })
   const [editing, setEditing] = useState<Partial<Room> | null>(null)
+  const [movingScan, setMovingScan] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
+  const scan = useLiveQuery(() => db.scans.get('scan'))
+  const underlay = useUnderlay(scan)
 
   if (!rooms || !fixtures || !devices) return <Page title="Pianta">{null}</Page>
 
@@ -61,11 +67,23 @@ export const PlanEditor = () => {
   }
   const view = preview()
 
+  const house = bounds(rooms)
+  const middle = { x: r2(house.x + house.w / 2), z: r2(house.z + house.d / 2) }
+  const scanAt = scan && { x: scan.x + (drag?.mode === 'scan' ? delta.x : 0), z: scan.z + (drag?.mode === 'scan' ? delta.z : 0) }
+  /** Zona inquadrata: stanze e scansione insieme. */
+  const frame = () => {
+    if (!scan || !underlay.view) return house
+    const t = turnedBox(underlay.view.w, underlay.view.d, scan.turn)
+    const x = Math.min(house.x, scan.x - t.w / 2)
+    const z = Math.min(house.z, scan.z - t.d / 2)
+    return { x, z, w: Math.max(house.x + house.w, scan.x + t.w / 2) - x, d: Math.max(house.z + house.d, scan.z + t.d / 2) - z }
+  }
+
   const start: DragStart = (id, mode, e) => {
     const p = toMeters(e)
     wrap.current?.setPointerCapture(e.pointerId)
     setDelta({ x: 0, z: 0 })
-    setDrag({ id, mode, ...p, frame: bounds(rooms) })
+    setDrag({ id, mode: movingScan && scan ? 'scan' : mode, ...p, frame: frame() })
   }
   const move = (e: PointerEvent) => {
     if (!drag) return
@@ -74,6 +92,10 @@ export const PlanEditor = () => {
   }
   const end = async () => {
     if (!drag) return
+    if (drag.mode === 'scan') {
+      if (scanAt) await db.scans.update('scan', { x: r2(scanAt.x), z: r2(scanAt.z) })
+      return setDrag(null)
+    }
     const lost = [...view.fixtures, ...view.devices].find((i) => i.id === drag.id && !roomAt(view.rooms, i.x, i.z))
     if (lost) {
       setDrag(null)
@@ -111,9 +133,16 @@ export const PlanEditor = () => {
   return (
     <Page title="Pianta" action={<a className="icon-btn" href="#/casa" aria-label="Torna alla casa"><ArrowLeft size={24} /></a>}>
       <p>Trascina stanze e oggetti per farli somigliare a casa tua. Tocca una stanza e tira il pallino blu per cambiarne la misura.</p>
-      <div className="plan-wrap" ref={wrap} onPointerMove={move} onPointerUp={() => void attempt(end)} onPointerCancel={() => setDrag(null)} onPointerDown={() => setSelected(undefined)}>
-        <PlanSvg {...view} selected={selected} bad={bad} frame={drag?.frame} onPick={setSelected} onDrag={start} />
+      <div className="plan-wrap" ref={wrap} onPointerMove={move} onPointerUp={() => void attempt(end)} onPointerCancel={() => setDrag(null)}
+        onPointerDown={(e) => { if (movingScan && scan) start('scan', 'move', e as unknown as PointerEvent<SVGElement>); else setSelected(undefined) }}>
+        <PlanSvg {...view} selected={selected} bad={bad} frame={drag?.frame ?? frame()} onPick={(id) => !movingScan && setSelected(id)} onDrag={start} ghost={Boolean(underlay.view)}
+          underlay={scanAt && scan && underlay.view && (
+            <image href={underlay.view.url} x={-underlay.view.w / 2} y={-underlay.view.d / 2} width={underlay.view.w} height={underlay.view.d} transform={`translate(${scanAt.x} ${scanAt.z}) rotate(${-scan.turn})`} />
+          )} />
       </div>
+      {movingScan && scan && (
+        <div className="note sec-head"><p>Stai spostando la scansione: allineala alle stanze.</p><button className="btn main" onClick={() => setMovingScan(false)}>Fatto</button></div>
+      )}
       {bad.size > 0 && <p className="note bad">Le stanze con il bordo rosso si sovrappongono.</p>}
 
       {room && (
@@ -140,6 +169,9 @@ export const PlanEditor = () => {
           {missing.map((k) => <button key={k} className="chip" onClick={() => void addFixture(k)}>{FIXTURES[k].label}</button>)}
         </div>
       </section>
+
+      {underlay.error && <p className="note bad">{underlay.error}</p>}
+      <ScanPanel scan={scan} middle={middle} moving={movingScan} onMoving={setMovingScan} />
 
       {editing && (
         <EditSheet<Room> title={editing.id ? 'Modifica stanza' : 'Nuova stanza'} value={editing} onClose={() => setEditing(null)} onSave={saveRoom}

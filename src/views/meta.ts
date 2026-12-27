@@ -1,5 +1,5 @@
 import {
-  Bot, CalendarCheck2, ChefHat, CookingPot, Flame, Lamp, Lightbulb, ListChecks, LockKeyhole, Music, Plug, ReceiptText, Refrigerator, Router, ShoppingBasket,
+  Bot, CalendarCheck2, ChefHat, CookingPot, Flame, Gauge, Lightbulb, ListChecks, LockKeyhole, Music, Plug, ReceiptText, Refrigerator, Router, ShoppingBasket,
   Sofa, Tally5, Thermometer, Wallet, WashingMachine, Wrench, type LucideIcon,
 } from 'lucide-react'
 import type { DeviceKind, FixtureKind, RoomKind } from '../lib/types'
@@ -42,7 +42,7 @@ export const DEVICE_KINDS: Record<DeviceKind, { label: string; Icon: LucideIcon 
   clima: { label: 'Termostato', Icon: Thermometer },
   tapparella: { label: 'Tapparella', Icon: Tally5 },
   serratura: { label: 'Serratura', Icon: LockKeyhole },
-  sensore: { label: 'Sensore', Icon: Lamp },
+  sensore: { label: 'Sensore', Icon: Gauge },
   media: { label: 'Audio e TV', Icon: Music },
   robot: { label: 'Robot', Icon: Bot },
 }

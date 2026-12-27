@@ -1,11 +1,7 @@
-import { BarcodeDetector, prepareZXingModule } from 'barcode-detector/ponyfill'
 import { Camera, ImageUp } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import wasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url'
 import { Sheet } from './bits'
-
-// Il lettore gira nel telefono: il modulo viene dall'app stessa, non da un sito esterno.
-prepareZXingModule({ overrides: { locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? wasmUrl : prefix + path) } })
+import { readCode } from './codes'
 
 /** Legge codici dalla fotocamera o da una foto. `onCode` restituisce un errore se il codice non va bene. */
 export default function Scanner({ title, formats, hint, onCode, onClose }: {
@@ -20,8 +16,7 @@ export default function Scanner({ title, formats, hint, onCode, onClose }: {
   const [live, setLive] = useState(false)
   const handler = useRef(onCode)
   handler.current = onCode
-  const detector = useRef<BarcodeDetector | null>(null)
-  detector.current ??= new BarcodeDetector({ formats })
+  const wanted = useRef(formats)
 
   useEffect(() => {
     let stream: MediaStream | undefined
@@ -31,10 +26,10 @@ export default function Scanner({ title, formats, hint, onCode, onClose }: {
       if (stopped) return
       const v = video.current
       if (v && v.readyState >= 2) {
-        const [found] = await detector.current!.detect(v).catch(() => [])
+        const found = await readCode(v, wanted.current).catch(() => undefined)
         if (stopped) return
         if (found) {
-          const problem = handler.current(found.rawValue)
+          const problem = handler.current(found)
           if (problem === null) return
           setMessage(problem)
         }
@@ -66,8 +61,8 @@ export default function Scanner({ title, formats, hint, onCode, onClose }: {
   const fromFile = async (file?: File) => {
     if (!file) return
     try {
-      const [found] = await detector.current!.detect(await createImageBitmap(file))
-      const problem = found ? handler.current(found.rawValue) : 'Nella foto non trovo nessun codice. Prova più da vicino e con più luce.'
+      const found = await readCode(await createImageBitmap(file), wanted.current)
+      const problem = found ? handler.current(found) : 'Nella foto non trovo nessun codice. Prova più da vicino e con più luce.'
       if (problem !== null) setMessage(problem)
     } catch {
       setMessage('Questa immagine non si apre.')
