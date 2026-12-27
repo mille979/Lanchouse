@@ -60,6 +60,7 @@ a { color: var(--accent); }
 .body > section { display: grid; gap: 10px; }
 .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 .sec-head > .btn, .sec-head > .stepper, .rows .btn { flex: none; }
+.btn svg, .icon-btn svg, .chip svg { flex: none; }
 
 /* ---- Controlli ---- */
 .btn {
